@@ -8,6 +8,8 @@ import { env } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { lang } from './middleware/lang.js';
 import authRoutes from './routes/auth.js';
+import bookingRoutes from './routes/bookings.js';
+import roomRoutes from './routes/rooms.js';
 
 const app = express();
 
@@ -26,6 +28,8 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/rooms', roomRoutes);
+app.use('/api/bookings', bookingRoutes);
 app.use((_req, res) => res.status(404).json({ success: false, message: 'Not found' }));
 app.use(errorHandler);
 

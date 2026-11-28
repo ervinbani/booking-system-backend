@@ -13,6 +13,9 @@ export const errorHandler = (err, _req, res, _next) => {
   } else if (err.code === 11000) {
     statusCode = 409;
     message = 'Duplicate value';
+  } else if (err.name === 'CastError') {
+    statusCode = 400;
+    message = `Invalid ${err.path}`;
   } else if (err.name === 'ValidationError') {
     statusCode = 400;
   }
