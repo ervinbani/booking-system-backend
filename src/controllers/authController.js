@@ -1,6 +1,7 @@
 import Tenant from '../models/Tenant.js';
 import User from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
+import { publicUser } from '../utils/serializers.js';
 import {
   REFRESH_COOKIE,
   refreshCookieOptions,
@@ -8,16 +9,7 @@ import {
   signRefreshToken,
   verifyRefreshToken,
 } from '../utils/tokens.js';
-import { loginSchema, registerSchema } from '../validators/auth.js';
-
-const publicUser = (u) => ({
-  id: u.id,
-  tenantId: u.tenantId,
-  email: u.email,
-  firstName: u.firstName,
-  lastName: u.lastName,
-  role: u.role,
-});
+import { changePasswordSchema, loginSchema, registerSchema } from '../validators/auth.js';
 
 const sendSession = (res, user, status = 200) => {
   res.cookie(REFRESH_COOKIE, signRefreshToken(user), refreshCookieOptions);
@@ -75,6 +67,21 @@ export const refresh = async (req, res) => {
 
   const user = await User.findById(payload.sub);
   if (!user || !user.isActive) throw new AppError('User not found or disabled', 401);
+  if (user.changedPasswordAfter(payload.iat)) {
+    throw new AppError('Password changed, please log in again', 401);
+  }
+  sendSession(res, user);
+};
+
+export const changePassword = async (req, res) => {
+  const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
+  const user = await User.findById(req.user._id).select('+password');
+  if (!(await user.comparePassword(currentPassword))) {
+    throw new AppError('Current password is incorrect', 401);
+  }
+  user.password = newPassword;
+  await user.save();
+  // Old tokens are now rejected; give the caller a fresh session.
   sendSession(res, user);
 };
 

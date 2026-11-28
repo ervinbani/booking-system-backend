@@ -16,6 +16,9 @@ export const authenticate = async (req, _res, next) => {
 
   const user = await User.findById(payload.sub);
   if (!user || !user.isActive) throw new AppError('User not found or disabled', 401);
+  if (user.changedPasswordAfter(payload.iat)) {
+    throw new AppError('Password changed, please log in again', 401);
+  }
 
   req.user = user;
   req.tenantId = user.tenantId;
