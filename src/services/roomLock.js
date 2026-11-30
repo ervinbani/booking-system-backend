@@ -21,7 +21,7 @@ export const withRoomLock = async (roomId, fn) => {
       { $set: { lockedUntil: new Date(now.getTime() + LOCK_TTL_MS), lockToken: token } },
     );
     if (modifiedCount === 1) break;
-    if (attempt >= MAX_ATTEMPTS) throw new AppError('Room is busy, please try again', 503);
+    if (attempt >= MAX_ATTEMPTS) throw new AppError('room.busy', 503);
     await sleep(20 + Math.random() * 30);
   }
 

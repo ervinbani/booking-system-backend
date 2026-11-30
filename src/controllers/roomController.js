@@ -1,4 +1,5 @@
 import Booking, { BLOCKING_STATUSES } from '../models/Booking.js';
+import { validate } from '../i18n/index.js';
 import Room from '../models/Room.js';
 import { bookedRoomIds } from '../services/availability.js';
 import { withRoomLock } from '../services/roomLock.js';
@@ -12,14 +13,14 @@ import {
 } from '../validators/room.js';
 
 const findRoom = async (req) => {
-  const id = objectId.parse(req.params.id);
+  const id = validate(req, objectId, req.params.id);
   const room = await Room.findOne({ _id: id, tenantId: req.tenantId });
-  if (!room) throw new AppError('Room not found', 404);
+  if (!room) throw new AppError('room.notFound', 404);
   return room;
 };
 
 export const listRooms = async (req, res) => {
-  const { type, isActive, page, limit } = listRoomsSchema.parse(req.query);
+  const { type, isActive, page, limit } = validate(req, listRoomsSchema, req.query);
   const filter = { tenantId: req.tenantId };
   if (type) filter.type = type;
   if (isActive !== undefined) filter.isActive = isActive;
@@ -32,7 +33,7 @@ export const listRooms = async (req, res) => {
 };
 
 export const availableRooms = async (req, res) => {
-  const { checkIn, checkOut, guests } = availabilitySchema.parse(req.query);
+  const { checkIn, checkOut, guests } = validate(req, availabilitySchema, req.query);
   const booked = await bookedRoomIds(req.tenantId, checkIn, checkOut);
   const rooms = await Room.find({
     tenantId: req.tenantId,
@@ -48,14 +49,14 @@ export const getRoom = async (req, res) => {
 };
 
 export const createRoom = async (req, res) => {
-  const data = createRoomSchema.parse(req.body);
+  const data = validate(req, createRoomSchema, req.body);
   const room = await Room.create({ ...data, tenantId: req.tenantId });
   res.status(201).json({ success: true, data: room });
 };
 
 export const updateRoom = async (req, res) => {
   const room = await findRoom(req);
-  room.set(updateRoomSchema.parse(req.body));
+  room.set(validate(req, updateRoomSchema, req.body));
   await room.save();
   res.json({ success: true, data: room });
 };
@@ -70,7 +71,7 @@ export const deleteRoom = async (req, res) => {
       status: { $in: BLOCKING_STATUSES },
     });
     if (hasActiveBookings) {
-      throw new AppError('Room has active bookings; deactivate it instead', 409);
+      throw new AppError('room.hasActiveBookings', 409);
     }
     await room.deleteOne();
   });

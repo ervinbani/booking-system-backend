@@ -1,4 +1,5 @@
 import Booking, { STATUS_TRANSITIONS } from '../models/Booking.js';
+import { validate } from '../i18n/index.js';
 import Room from '../models/Room.js';
 import { countNights, isRoomBooked } from '../services/availability.js';
 import { withRoomLock } from '../services/roomLock.js';
@@ -15,30 +16,30 @@ const ROOM_FIELDS = 'number type capacity pricePerNight';
 const EDITABLE_STATUSES = ['pending', 'confirmed'];
 
 const findBooking = async (req) => {
-  const id = objectId.parse(req.params.id);
+  const id = validate(req, objectId, req.params.id);
   const booking = await Booking.findOne({ _id: id, tenantId: req.tenantId });
-  if (!booking) throw new AppError('Booking not found', 404);
+  if (!booking) throw new AppError('booking.notFound', 404);
   return booking;
 };
 
 const loadBookableRoom = async (tenantId, roomId, guestCount) => {
   const room = await Room.findOne({ _id: roomId, tenantId });
-  if (!room) throw new AppError('Room not found', 404);
-  if (!room.isActive) throw new AppError('Room is not active', 400);
+  if (!room) throw new AppError('room.notFound', 404);
+  if (!room.isActive) throw new AppError('room.inactive', 400);
   if (guestCount > room.capacity) {
-    throw new AppError(`Room capacity is ${room.capacity} guests`, 400);
+    throw new AppError('room.overCapacity', 400, { capacity: room.capacity });
   }
   return room;
 };
 
 const ensureAvailable = async (params) => {
   if (await isRoomBooked(params)) {
-    throw new AppError('Room is not available for the selected dates', 409);
+    throw new AppError('room.unavailable', 409);
   }
 };
 
 export const listBookings = async (req, res) => {
-  const { status, roomId, from, to, page, limit } = listBookingsSchema.parse(req.query);
+  const { status, roomId, from, to, page, limit } = validate(req, listBookingsSchema, req.query);
   const filter = { tenantId: req.tenantId };
   if (status) filter.status = status;
   if (roomId) filter.room = roomId;
@@ -64,7 +65,7 @@ export const getBooking = async (req, res) => {
 };
 
 export const createBooking = async (req, res) => {
-  const data = createBookingSchema.parse(req.body);
+  const data = validate(req, createBookingSchema, req.body);
   const room = await loadBookableRoom(req.tenantId, data.roomId, data.guestCount);
   const nights = countNights(data.checkIn, data.checkOut);
 
@@ -97,15 +98,15 @@ export const createBooking = async (req, res) => {
 export const updateBooking = async (req, res) => {
   const booking = await findBooking(req);
   if (!EDITABLE_STATUSES.includes(booking.status)) {
-    throw new AppError(`A ${booking.status} booking cannot be modified`, 409);
+    throw new AppError('booking.notEditable', 409, { status: booking.status });
   }
-  const data = updateBookingSchema.parse(req.body);
+  const data = validate(req, updateBookingSchema, req.body);
 
   const roomId = data.roomId ?? booking.room;
   const checkIn = data.checkIn ?? booking.checkIn;
   const checkOut = data.checkOut ?? booking.checkOut;
   const guestCount = data.guestCount ?? booking.guestCount;
-  if (checkOut <= checkIn) throw new AppError('checkOut must be after checkIn', 400);
+  if (checkOut <= checkIn) throw new AppError('validation.checkOutAfterCheckIn', 400);
 
   const stayChanged =
     data.roomId !== undefined ||
@@ -153,10 +154,10 @@ export const updateBooking = async (req, res) => {
 };
 
 export const updateBookingStatus = async (req, res) => {
-  const { status } = updateStatusSchema.parse(req.body);
+  const { status } = validate(req, updateStatusSchema, req.body);
   const booking = await findBooking(req);
   if (!STATUS_TRANSITIONS[booking.status].includes(status)) {
-    throw new AppError(`Cannot change status from ${booking.status} to ${status}`, 409);
+    throw new AppError('booking.invalidTransition', 409, { from: booking.status, to: status });
   }
   booking.status = status;
   await booking.save();

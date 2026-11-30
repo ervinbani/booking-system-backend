@@ -21,7 +21,7 @@ const verify = (token) => {
     if (!payload.jti) throw new Error('missing jti');
     return payload;
   } catch {
-    throw new AppError('Invalid or expired refresh token', 401);
+    throw new AppError('auth.invalidRefreshToken', 401);
   }
 };
 
@@ -33,7 +33,7 @@ export const consumeRefreshToken = async (token) => {
   const stored = await RefreshToken.findOneAndDelete({ jti: payload.jti, user: payload.sub });
   if (!stored) {
     await RefreshToken.deleteMany({ user: payload.sub });
-    throw new AppError('Refresh token is no longer valid, please log in again', 401);
+    throw new AppError('auth.refreshReused', 401);
   }
   return payload;
 };

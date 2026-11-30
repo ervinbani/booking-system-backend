@@ -10,7 +10,7 @@ const guestSchema = z.object({
 });
 
 const datesInOrder = (d) => !d.checkIn || !d.checkOut || d.checkOut > d.checkIn;
-const datesMessage = { message: 'checkOut must be after checkIn', path: ['checkOut'] };
+const datesMessage = { message: 'validation.checkOutAfterCheckIn', path: ['checkOut'] };
 
 export const createBookingSchema = z
   .object({

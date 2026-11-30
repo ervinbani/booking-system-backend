@@ -8,7 +8,7 @@ export const registerSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Lowercase letters, numbers and hyphens only'),
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'validation.slugFormat'),
   email: z.string().trim().toLowerCase().email(),
   password,
   firstName: z.string().trim().min(1),

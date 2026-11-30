@@ -26,4 +26,4 @@ export const availabilitySchema = z
     checkOut: isoDate,
     guests: z.coerce.number().int().min(1).default(1),
   })
-  .refine((d) => d.checkOut > d.checkIn, { message: 'checkOut must be after checkIn', path: ['checkOut'] });
+  .refine((d) => d.checkOut > d.checkIn, { message: 'validation.checkOutAfterCheckIn', path: ['checkOut'] });

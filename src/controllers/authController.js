@@ -1,4 +1,5 @@
 import Tenant from '../models/Tenant.js';
+import { validate } from '../i18n/index.js';
 import User from '../models/User.js';
 import {
   consumeRefreshToken,
@@ -22,7 +23,7 @@ const sendSession = async (res, user, status = 200) => {
 };
 
 export const register = async (req, res) => {
-  const data = registerSchema.parse(req.body);
+  const data = validate(req, registerSchema, req.body);
 
   const tenant = await Tenant.create({
     name: data.tenantName,
@@ -48,32 +49,32 @@ export const register = async (req, res) => {
 };
 
 export const login = async (req, res) => {
-  const { email, password } = loginSchema.parse(req.body);
+  const { email, password } = validate(req, loginSchema, req.body);
   const user = await User.findOne({ email }).select('+password');
   if (!user || !user.isActive || !(await user.comparePassword(password))) {
-    throw new AppError('Invalid credentials', 401);
+    throw new AppError('auth.invalidCredentials', 401);
   }
   await sendSession(res, user);
 };
 
 export const refresh = async (req, res) => {
   const token = req.cookies?.[REFRESH_COOKIE];
-  if (!token) throw new AppError('Refresh token missing', 401);
+  if (!token) throw new AppError('auth.refreshMissing', 401);
 
   const payload = await consumeRefreshToken(token);
   const user = await User.findById(payload.sub);
-  if (!user || !user.isActive) throw new AppError('User not found or disabled', 401);
+  if (!user || !user.isActive) throw new AppError('auth.userDisabled', 401);
   if (user.changedPasswordAfter(payload.iat)) {
-    throw new AppError('Password changed, please log in again', 401);
+    throw new AppError('auth.passwordChanged', 401);
   }
   await sendSession(res, user);
 };
 
 export const changePassword = async (req, res) => {
-  const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
+  const { currentPassword, newPassword } = validate(req, changePasswordSchema, req.body);
   const user = await User.findById(req.user._id).select('+password');
   if (!(await user.comparePassword(currentPassword))) {
-    throw new AppError('Current password is incorrect', 401);
+    throw new AppError('auth.wrongCurrentPassword', 401);
   }
   user.password = newPassword;
   await user.save();

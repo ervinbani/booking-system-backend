@@ -53,6 +53,22 @@ and drops it when done. Set `MONGODB_TEST_URI` to use a different server
 All responses are JSON with a `success` flag. Validation errors return `400` with an
 `errors` array of `{ path, message }`.
 
+Error responses look like this:
+
+```json
+{ "success": false, "code": "room.notFound", "message": "Camera non trovata" }
+```
+
+- `code` is a stable key; use it in client logic. The full list is in
+  `src/i18n/messages.js`.
+- `message` is in the language from the `Accept-Language` header: `en`, `it` or `es`.
+  Regional variants such as `it-IT` work, and unsupported languages fall back to English.
+- Validation messages in `errors` are translated too.
+
+To add a message, add the key to all three languages in `src/i18n/messages.js` and
+throw `new AppError('your.key', status, { param })`. A test checks that every
+language has the same keys and placeholders.
+
 Authenticated endpoints need `Authorization: Bearer <accessToken>`. The refresh
 token is stored in an httpOnly cookie scoped to `/api/auth`.
 
