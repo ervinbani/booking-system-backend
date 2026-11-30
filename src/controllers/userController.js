@@ -1,4 +1,5 @@
 import User, { roleRank } from '../models/User.js';
+import { revokeAllRefreshTokens } from '../services/refreshTokens.js';
 import { AppError } from '../utils/AppError.js';
 import { publicUser } from '../utils/serializers.js';
 import { objectId } from '../validators/common.js';
@@ -70,6 +71,7 @@ export const updateUser = async (req, res) => {
   if (data.role) ensureCanAssign(req.user, data.role);
   user.set(data);
   await user.save();
+  if (data.isActive === false) await revokeAllRefreshTokens(user._id);
   res.json({ success: true, data: publicUser(user) });
 };
 
@@ -78,5 +80,6 @@ export const resetUserPassword = async (req, res) => {
   const user = await findManageableUser(req, '+password');
   user.password = password;
   await user.save();
+  await revokeAllRefreshTokens(user._id);
   res.json({ success: true, message: 'Password reset; existing sessions are revoked' });
 };

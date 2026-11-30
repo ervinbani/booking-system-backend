@@ -1,18 +1,19 @@
 import Tenant from '../models/Tenant.js';
 import User from '../models/User.js';
+import {
+  consumeRefreshToken,
+  issueRefreshToken,
+  revokeAllRefreshTokens,
+  revokeRefreshToken,
+} from '../services/refreshTokens.js';
 import { AppError } from '../utils/AppError.js';
 import { publicUser } from '../utils/serializers.js';
-import {
-  REFRESH_COOKIE,
-  refreshCookieOptions,
-  signAccessToken,
-  signRefreshToken,
-  verifyRefreshToken,
-} from '../utils/tokens.js';
+import { REFRESH_COOKIE, refreshCookieOptions, signAccessToken } from '../utils/tokens.js';
 import { changePasswordSchema, loginSchema, registerSchema } from '../validators/auth.js';
 
-const sendSession = (res, user, status = 200) => {
-  res.cookie(REFRESH_COOKIE, signRefreshToken(user), refreshCookieOptions);
+const sendSession = async (res, user, status = 200) => {
+  const { token, expiresAt } = await issueRefreshToken(user);
+  res.cookie(REFRESH_COOKIE, token, { ...refreshCookieOptions, expires: expiresAt });
   res.status(status).json({
     success: true,
     accessToken: signAccessToken(user),
@@ -29,8 +30,9 @@ export const register = async (req, res) => {
     email: data.email,
   });
 
+  let user;
   try {
-    const user = await User.create({
+    user = await User.create({
       tenantId: tenant._id,
       email: data.email,
       password: data.password,
@@ -38,11 +40,11 @@ export const register = async (req, res) => {
       lastName: data.lastName,
       role: 'tenant_admin',
     });
-    sendSession(res, user, 201);
   } catch (err) {
     await Tenant.deleteOne({ _id: tenant._id });
     throw err;
   }
+  await sendSession(res, user, 201);
 };
 
 export const login = async (req, res) => {
@@ -51,26 +53,20 @@ export const login = async (req, res) => {
   if (!user || !user.isActive || !(await user.comparePassword(password))) {
     throw new AppError('Invalid credentials', 401);
   }
-  sendSession(res, user);
+  await sendSession(res, user);
 };
 
 export const refresh = async (req, res) => {
   const token = req.cookies?.[REFRESH_COOKIE];
   if (!token) throw new AppError('Refresh token missing', 401);
 
-  let payload;
-  try {
-    payload = verifyRefreshToken(token);
-  } catch {
-    throw new AppError('Invalid or expired refresh token', 401);
-  }
-
+  const payload = await consumeRefreshToken(token);
   const user = await User.findById(payload.sub);
   if (!user || !user.isActive) throw new AppError('User not found or disabled', 401);
   if (user.changedPasswordAfter(payload.iat)) {
     throw new AppError('Password changed, please log in again', 401);
   }
-  sendSession(res, user);
+  await sendSession(res, user);
 };
 
 export const changePassword = async (req, res) => {
@@ -81,12 +77,15 @@ export const changePassword = async (req, res) => {
   }
   user.password = newPassword;
   await user.save();
-  // Old tokens are now rejected; give the caller a fresh session.
-  sendSession(res, user);
+  // End every other session, then give the caller a fresh one.
+  await revokeAllRefreshTokens(user._id);
+  await sendSession(res, user);
 };
 
-export const logout = (_req, res) => {
-  res.clearCookie(REFRESH_COOKIE, { ...refreshCookieOptions, maxAge: undefined });
+export const logout = async (req, res) => {
+  const token = req.cookies?.[REFRESH_COOKIE];
+  if (token) await revokeRefreshToken(token);
+  res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
   res.json({ success: true });
 };
 

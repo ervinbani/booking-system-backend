@@ -16,6 +16,7 @@ await import('../src/models/Tenant.js');
 await import('../src/models/User.js');
 await import('../src/models/Room.js');
 await import('../src/models/Booking.js');
+await import('../src/models/RefreshToken.js');
 
 beforeAll(async () => {
   await connectDB();

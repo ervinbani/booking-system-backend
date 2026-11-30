@@ -32,7 +32,7 @@ export const registerTenant = async (overrides = {}) => {
     token: res.body.accessToken,
     user: res.body.user,
     tenantId: res.body.user.tenantId,
-    cookie: res.headers['set-cookie'][0].split(';')[0],
+    cookie: refreshCookieFrom(res),
   };
 };
 
@@ -59,8 +59,7 @@ export const oldAccessToken = (user, secondsAgo = 60) =>
     env.JWT_SECRET,
   );
 
-export const oldRefreshCookie = (user, secondsAgo = 60) =>
-  `refreshToken=${jwt.sign({ sub: user.id, iat: Math.floor(Date.now() / 1000) - secondsAgo }, env.JWT_REFRESH_SECRET)}`;
+export const refreshCookieFrom = (res) => res.headers['set-cookie'][0].split(';')[0];
 
 export const createRoom = async (token, overrides = {}) => {
   const res = await api()

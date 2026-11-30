@@ -1,6 +1,7 @@
 import Booking, { BLOCKING_STATUSES } from '../models/Booking.js';
 import Room from '../models/Room.js';
 import { bookedRoomIds } from '../services/availability.js';
+import { withRoomLock } from '../services/roomLock.js';
 import { AppError } from '../utils/AppError.js';
 import { objectId } from '../validators/common.js';
 import {
@@ -61,14 +62,17 @@ export const updateRoom = async (req, res) => {
 
 export const deleteRoom = async (req, res) => {
   const room = await findRoom(req);
-  const hasActiveBookings = await Booking.exists({
-    tenantId: req.tenantId,
-    room: room._id,
-    status: { $in: BLOCKING_STATUSES },
+  // Lock so a booking can't be created between the check and the delete.
+  await withRoomLock(room._id, async () => {
+    const hasActiveBookings = await Booking.exists({
+      tenantId: req.tenantId,
+      room: room._id,
+      status: { $in: BLOCKING_STATUSES },
+    });
+    if (hasActiveBookings) {
+      throw new AppError('Room has active bookings; deactivate it instead', 409);
+    }
+    await room.deleteOne();
   });
-  if (hasActiveBookings) {
-    throw new AppError('Room has active bookings; deactivate it instead', 409);
-  }
-  await room.deleteOne();
   res.status(204).end();
 };

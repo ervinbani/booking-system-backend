@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import RefreshToken from '../src/models/RefreshToken.js';
 import { api, bearer, createUserSession, oldAccessToken, PASSWORD, registerTenant } from './helpers.js';
 
 let admin;
@@ -96,6 +97,7 @@ describe('PATCH /api/users/:id', () => {
     const staff = await createUserSession(admin.tenantId, 'staff');
     const res = await api().patch(`/api/users/${staff.id}`).set(bearer(admin.token)).send({ isActive: false });
     expect(res.body.data.isActive).toBe(false);
+    expect(await RefreshToken.countDocuments({ user: staff.id })).toBe(0);
     expect((await api().get('/api/auth/me').set(bearer(staff.token))).status).toBe(401);
     expect((await api().post('/api/auth/login').send({ email: staff.email, password: PASSWORD })).status).toBe(401);
   });
@@ -108,6 +110,7 @@ describe('PATCH /api/users/:id/password', () => {
 
     const res = await api().patch(`/api/users/${staff.id}/password`).set(bearer(admin.token)).send({ password: 'brandnew123' });
     expect(res.status).toBe(200);
+    expect(await RefreshToken.countDocuments({ user: staff.id })).toBe(0);
     expect((await api().get('/api/auth/me').set(bearer(oldToken))).status).toBe(401);
     expect((await api().post('/api/auth/login').send({ email: staff.email, password: PASSWORD })).status).toBe(401);
     expect((await api().post('/api/auth/login').send({ email: staff.email, password: 'brandnew123' })).status).toBe(200);

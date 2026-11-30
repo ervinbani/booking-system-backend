@@ -1,6 +1,7 @@
 import Booking, { STATUS_TRANSITIONS } from '../models/Booking.js';
 import Room from '../models/Room.js';
 import { countNights, isRoomBooked } from '../services/availability.js';
+import { withRoomLock } from '../services/roomLock.js';
 import { AppError } from '../utils/AppError.js';
 import {
   createBookingSchema,
@@ -65,27 +66,29 @@ export const getBooking = async (req, res) => {
 export const createBooking = async (req, res) => {
   const data = createBookingSchema.parse(req.body);
   const room = await loadBookableRoom(req.tenantId, data.roomId, data.guestCount);
-  await ensureAvailable({
-    tenantId: req.tenantId,
-    roomId: room._id,
-    checkIn: data.checkIn,
-    checkOut: data.checkOut,
-  });
-
   const nights = countNights(data.checkIn, data.checkOut);
-  const booking = await Booking.create({
-    tenantId: req.tenantId,
-    room: room._id,
-    guest: data.guest,
-    guestCount: data.guestCount,
-    checkIn: data.checkIn,
-    checkOut: data.checkOut,
-    nights,
-    pricePerNight: room.pricePerNight,
-    totalPrice: nights * room.pricePerNight,
-    status: data.status,
-    notes: data.notes,
-    createdBy: req.user._id,
+
+  const booking = await withRoomLock(room._id, async () => {
+    await ensureAvailable({
+      tenantId: req.tenantId,
+      roomId: room._id,
+      checkIn: data.checkIn,
+      checkOut: data.checkOut,
+    });
+    return Booking.create({
+      tenantId: req.tenantId,
+      room: room._id,
+      guest: data.guest,
+      guestCount: data.guestCount,
+      checkIn: data.checkIn,
+      checkOut: data.checkOut,
+      nights,
+      pricePerNight: room.pricePerNight,
+      totalPrice: nights * room.pricePerNight,
+      status: data.status,
+      notes: data.notes,
+      createdBy: req.user._id,
+    });
   });
   await booking.populate('room', ROOM_FIELDS);
   res.status(201).json({ success: true, data: booking });
@@ -110,15 +113,10 @@ export const updateBooking = async (req, res) => {
     data.checkOut !== undefined ||
     data.guestCount !== undefined;
 
+  let lockRoomId;
   if (stayChanged) {
     const room = await loadBookableRoom(req.tenantId, roomId, guestCount);
-    await ensureAvailable({
-      tenantId: req.tenantId,
-      roomId: room._id,
-      checkIn,
-      checkOut,
-      excludeBookingId: booking._id,
-    });
+    lockRoomId = room._id;
     const roomChanged = !room._id.equals(booking.room);
     const pricePerNight = roomChanged ? room.pricePerNight : booking.pricePerNight;
     const nights = countNights(checkIn, checkOut);
@@ -136,7 +134,20 @@ export const updateBooking = async (req, res) => {
   if (data.guest) booking.set({ guest: { ...booking.guest.toObject(), ...data.guest } });
   if (data.notes !== undefined) booking.notes = data.notes;
 
-  await booking.save();
+  if (lockRoomId) {
+    await withRoomLock(lockRoomId, async () => {
+      await ensureAvailable({
+        tenantId: req.tenantId,
+        roomId: lockRoomId,
+        checkIn,
+        checkOut,
+        excludeBookingId: booking._id,
+      });
+      await booking.save();
+    });
+  } else {
+    await booking.save();
+  }
   await booking.populate('room', ROOM_FIELDS);
   res.json({ success: true, data: booking });
 };

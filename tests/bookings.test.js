@@ -39,6 +39,27 @@ describe('POST /api/bookings', () => {
     expect((await book()).status).toBe(400);
   });
 
+  it('accepts only one of many simultaneous requests for the same dates', async () => {
+    const results = await Promise.all(Array.from({ length: 10 }, () => book()));
+    const statuses = results.map((r) => r.status).sort();
+    expect(statuses.filter((s) => s === 201)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 409)).toHaveLength(9);
+    const list = await api().get('/api/bookings').set(bearer(session.token));
+    expect(list.body.total).toBe(1);
+  });
+
+  it('does not let a simultaneous update and create overlap', async () => {
+    const existing = (await book({ checkIn: '2030-07-01', checkOut: '2030-07-03' })).body.data;
+    const [moved, created] = await Promise.all([
+      patch(existing._id, { checkIn: '2030-06-10', checkOut: '2030-06-13' }),
+      book(),
+    ]);
+    // Either request may win, but never both.
+    const statuses = [moved.status, created.status];
+    expect(statuses.filter((s) => s === 200 || s === 201)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 409)).toHaveLength(1);
+  });
+
   it('lets staff create bookings', async () => {
     const staff = await createUserSession(session.tenantId, 'staff');
     const res = await api().post('/api/bookings').set(bearer(staff.token)).send(bookingBody(room._id));

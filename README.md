@@ -67,7 +67,15 @@ token is stored in an httpOnly cookie scoped to `/api/auth`.
 | GET | `/me` | Current user |
 | PATCH | `/password` | Change own password (`currentPassword`, `newPassword`) |
 
-Changing or resetting a password revokes all tokens issued before the change.
+Refresh tokens are stored in the `refreshtokens` collection (one per logged-in
+device) and removed automatically when they expire:
+
+- Each `/refresh` replaces the token with a new one (rotation).
+- `/logout` revokes the current device's token.
+- Reusing a token that was already rotated or revoked ends all of that user's
+  sessions, since it suggests the token was stolen.
+- Changing or resetting a password, or deactivating a user, revokes all their
+  sessions; access tokens issued before a password change are rejected too.
 
 ### Rooms: `/api/rooms`
 
@@ -93,6 +101,8 @@ Changing or resetting a password revokes all tokens issued before the change.
 Rules:
 
 - A room can't be booked for overlapping dates. The check-out day is free for a new check-in.
+  Creating or changing a booking takes a short per-room lock, so simultaneous
+  requests for the same room can't both succeed. If the lock stays busy the API returns `503`.
 - `guestCount` can't exceed room capacity.
 - Price = nights × nightly price, fixed at booking time; recalculated when dates or room change.
 - Status flow: `pending` → `confirmed` → `checked_in` → `checked_out`; `pending` and
@@ -122,7 +132,7 @@ src/controllers/       request handlers
 src/middleware/        auth, error handler, language detection
 src/models/            Mongoose models
 src/routes/            routers
-src/services/          availability logic
+src/services/          availability, room locks, refresh tokens
 src/validators/        zod schemas
 tests/                 Vitest + Supertest suites
 ```

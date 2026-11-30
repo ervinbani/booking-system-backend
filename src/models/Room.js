@@ -38,6 +38,9 @@ const roomSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
   },
+  // Internal booking lock, see services/roomLock.js.
+  lockedUntil: { type: Date, select: false },
+  lockToken: { type: String, select: false },
 }, { timestamps: true });
 
 roomSchema.index({ tenantId: 1, number: 1 }, { unique: true });

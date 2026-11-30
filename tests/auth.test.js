@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import User from '../src/models/User.js';
-import { api, bearer, oldAccessToken, oldRefreshCookie, PASSWORD, registerTenant } from './helpers.js';
+import RefreshToken from '../src/models/RefreshToken.js';
+import { api, bearer, oldAccessToken, PASSWORD, refreshCookieFrom, registerTenant } from './helpers.js';
 
 describe('GET /api/health', () => {
   it('responds', async () => {
@@ -110,6 +111,51 @@ describe('authenticated session', () => {
   });
 });
 
+describe('refresh token storage', () => {
+  it('rotates the token on every refresh', async () => {
+    const { cookie } = await registerTenant();
+    const res = await api().post('/api/auth/refresh').set('Cookie', cookie);
+    const next = refreshCookieFrom(res);
+    expect(next).not.toBe(cookie);
+    expect((await api().post('/api/auth/refresh').set('Cookie', next)).status).toBe(200);
+  });
+
+  it('revokes the token on logout', async () => {
+    const { cookie } = await registerTenant();
+    await api().post('/api/auth/logout').set('Cookie', cookie);
+    expect((await api().post('/api/auth/refresh').set('Cookie', cookie)).status).toBe(401);
+  });
+
+  it('logging out one device keeps the other logged in', async () => {
+    const { user, cookie: deviceA } = await registerTenant();
+    const login = await api().post('/api/auth/login').send({ email: user.email, password: PASSWORD });
+    const deviceB = refreshCookieFrom(login);
+
+    await api().post('/api/auth/logout').set('Cookie', deviceA);
+    expect((await api().post('/api/auth/refresh').set('Cookie', deviceB)).status).toBe(200);
+  });
+
+  it('ends all sessions when an already-used token is reused', async () => {
+    const { user, cookie: stolen } = await registerTenant();
+    const login = await api().post('/api/auth/login').send({ email: user.email, password: PASSWORD });
+    const otherDevice = refreshCookieFrom(login);
+
+    const rotated = refreshCookieFrom(await api().post('/api/auth/refresh').set('Cookie', stolen));
+    expect((await api().post('/api/auth/refresh').set('Cookie', stolen)).status).toBe(401);
+
+    expect((await api().post('/api/auth/refresh').set('Cookie', rotated)).status).toBe(401);
+    expect((await api().post('/api/auth/refresh').set('Cookie', otherDevice)).status).toBe(401);
+    expect(await RefreshToken.countDocuments({ user: user.id })).toBe(0);
+  });
+
+  it('sets the cookie expiry from the token lifetime', async () => {
+    const res = await api().post('/api/auth/login').send({ email: (await registerTenant()).user.email, password: PASSWORD });
+    const expires = new Date(res.headers['set-cookie'][0].match(/Expires=([^;]+)/)[1]);
+    const days = (expires - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(1);
+  });
+});
+
 describe('PATCH /api/auth/password', () => {
   it('rejects a wrong current password', async () => {
     const { token } = await registerTenant();
@@ -121,9 +167,8 @@ describe('PATCH /api/auth/password', () => {
   });
 
   it('changes the password, returns a new session and revokes older tokens', async () => {
-    const { token, user } = await registerTenant();
+    const { token, user, cookie: oldCookie } = await registerTenant();
     const oldToken = oldAccessToken(user);
-    const oldCookie = oldRefreshCookie(user);
 
     const res = await api()
       .patch('/api/auth/password')
